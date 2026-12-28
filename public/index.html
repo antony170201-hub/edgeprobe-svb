@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EdgeProbe — Live Edge API Profiler, Security Auditor &amp; JSON Diff Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1120'/%3E%3Cpath d='M6 18h5l3-8 4 12 3-6h5' stroke='%2310b981' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h4l3-7 4 14 3-7h4" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">EdgeProbe</div>
+          <div class="brand-sub">Cloudflare Edge API Profiler</div>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Workbench Views">
+        <button class="tab active" data-tab="probe" role="tab" aria-selected="true">Probe &amp; Audit</button>
+        <button class="tab" data-tab="diff" role="tab" aria-selected="false">Side-by-Side Diff</button>
+        <button class="tab" data-tab="notes" role="tab" aria-selected="false">Workbench Notes</button>
+      </nav>
+
+      <div class="status-pill"><span class="dot"></span>Zero Storage · SSRF Safe</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="eyebrow">SILICON VALLEY BUILDATHON · LIVE DEVELOPER WORKBENCH</div>
+        <h1>Profile any public API from the edge in one click.</h1>
+        <p class="lead">
+          Measure cold-vs-warm latency across repeated runs, grade security headers (<code>A+</code> to <code>F</code>),
+          and diff live JSON payloads side by side — directly from a Cloudflare Worker with zero data stored.
+        </p>
+      </div>
+      <div class="presets">
+        <div class="presets-label">INSTANT LIVE PRESETS</div>
+        <button class="preset-btn active" data-preset="openmeteo">
+          <strong>Open-Meteo Weather (NYC)</strong>
+          <span>Live JSON · 4 runs</span>
+        </button>
+        <button class="preset-btn" data-preset="github">
+          <strong>GitHub Repo API</strong>
+          <span>cloudflare/workers-sdk</span>
+        </button>
+        <button class="preset-btn" data-preset="wiki">
+          <strong>Wikipedia REST Summary</strong>
+          <span>Cloudflare article</span>
+        </button>
+        <button class="preset-btn accent" data-preset="diff-weather">
+          <strong>Compare: NYC vs Tokyo →</strong>
+          <span>Side-by-side live diff</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 1: PROBE & AUDIT -->
+    <section id="tab-probe" class="panel active">
+      <form id="probe-form" class="control-bar">
+        <div class="url-wrap">
+          <span class="method-badge">GET</span>
+          <input id="probe-url" type="url" required placeholder="https://api.example.com/endpoint"
+                 value="https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current_weather=true" />
+        </div>
+        <label class="runs-select">
+          <span>Runs</span>
+          <select id="probe-runs">
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4" selected>4</option>
+            <option value="5">5</option>
+          </select>
+        </label>
+        <button type="submit" id="probe-btn" class="btn-primary">Run Live Probe</button>
+      </form>
+      <div id="probe-error" class="error-banner hidden"></div>
+
+      <div id="probe-loading" class="loading-box hidden">
+        Probing endpoint sequentially from Cloudflare Edge…
+      </div>
+
+      <div id="probe-results">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Median Latency</div>
+            <div class="kpi-value" id="kpi-median">—</div>
+            <div class="kpi-sub" id="kpi-delta">Waiting for probe</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">p95 Latency</div>
+            <div class="kpi-value" id="kpi-p95">—</div>
+            <div class="kpi-sub" id="kpi-range">Min / Max range</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">HTTP Status &amp; Size</div>
+            <div class="kpi-value" id="kpi-status">—</div>
+            <div class="kpi-sub" id="kpi-size">Content-Type</div>
+          </div>
+          <div class="kpi-card grade-card">
+            <div class="kpi-label">Security Header Grade</div>
+            <div class="grade-row">
+              <div class="kpi-value grade-badge" id="kpi-grade">—</div>
+              <div class="kpi-sub" id="kpi-score">0 / 100 pts</div>
+            </div>
+            <div class="kpi-sub" id="kpi-colo">Edge Colo</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Latency Waterfall (Cold vs. Warm Runs)</h2>
+                <p>Sequential round-trip timing from the Worker edge PoP.</p>
+              </div>
+              <span class="tag-mono" id="waterfall-tag">4 runs</span>
+            </div>
+            <div id="latency-chart" class="chart-box"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Security Header Audit</h2>
+                <p>Weighted checks for transport, framing, XSS, CORS &amp; caching.</p>
+              </div>
+              <span class="tag-mono" id="audit-summary-tag">8 checks</span>
+            </div>
+            <div id="headers-list" class="headers-list"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Response Body Inspector</h2>
+                <p id="payload-meta">Pretty-printed JSON or raw preview (capped at 12 KB).</p>
+              </div>
+              <span class="tag-mono" id="payload-type">JSON</span>
+            </div>
+            <pre id="payload-preview" class="code-box">Run a probe to inspect the live response body.</pre>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Reproduce in Seconds</h2>
+                <p>Copy exact command snippets to verify locally or in CI.</p>
+              </div>
+            </div>
+            <div class="snippet-block">
+              <div class="snippet-head">
+                <span>cURL</span>
+                <button class="copy-btn" data-copy="snippet-curl">Copy</button>
+              </div>
+              <pre id="snippet-curl" class="code-box compact"></pre>
+            </div>
+            <div class="snippet-block">
+              <div class="snippet-head">
+                <span>JavaScript fetch()</span>
+                <button class="copy-btn" data-copy="snippet-fetch">Copy</button>
+              </div>
+              <pre id="snippet-fetch" class="code-box compact"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SIDE-BY-SIDE DIFF -->
+    <section id="tab-diff" class="panel">
+      <form id="diff-form" class="diff-form">
+        <div class="diff-inputs">
+          <div class="url-wrap">
+            <span class="side-badge left">A</span>
+            <input id="diff-url-a" type="url" required
+                   value="https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current_weather=true" />
+          </div>
+          <div class="url-wrap">
+            <span class="side-badge right">B</span>
+            <input id="diff-url-b" type="url" required
+                   value="https://api.open-meteo.com/v1/forecast?latitude=35.68&longitude=139.69&current_weather=true" />
+          </div>
+        </div>
+        <button type="submit" id="diff-btn" class="btn-primary">Run Live Diff</button>
+      </form>
+      <div id="diff-error" class="error-banner hidden"></div>
+      <div id="diff-loading" class="loading-box hidden">Fetching both endpoints in parallel and computing recursive JSON diff…</div>
+
+      <div id="diff-results">
+        <div class="kpi-grid diff-kpis">
+          <div class="kpi-card">
+            <div class="kpi-label">Endpoint A Latency</div>
+            <div class="kpi-value" id="diff-lat-a">—</div>
+            <div class="kpi-sub" id="diff-sec-a">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Endpoint B Latency</div>
+            <div class="kpi-value" id="diff-lat-b">—</div>
+            <div class="kpi-sub" id="diff-sec-b">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Payload Delta (B − A)</div>
+            <div class="kpi-value" id="diff-bytes">—</div>
+            <div class="kpi-sub" id="diff-winner">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Structural Differences</div>
+            <div class="kpi-value" id="diff-count">—</div>
+            <div class="kpi-sub">Recursive key/value scan</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>Recursive JSON Structural Diff</h2>
+              <p>Detects <code>added</code>, <code>removed</code>, <code>changed</code>, and <code>type_changed</code> paths across live responses.</p>
+            </div>
+            <div class="diff-legend">
+              <span class="pill added">+ added</span>
+              <span class="pill removed">− removed</span>
+              <span class="pill changed">~ changed</span>
+              <span class="pill type">⇄ type</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="diff-table">
+              <thead>
+                <tr>
+                  <th>JSON Path</th>
+                  <th>Kind</th>
+                  <th>Endpoint A</th>
+                  <th>Endpoint B</th>
+                </tr>
+              </thead>
+              <tbody id="diff-tbody">
+                <tr><td colspan="4" class="empty-row">Click "Run Live Diff" to compare two endpoints.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: WORKBENCH NOTES -->
+    <section id="tab-notes" class="panel">
+      <div class="two-col">
+        <div class="card">
+          <h2>Key Engineering Choices</h2>
+          <ul class="notes-list">
+            <li>
+              <strong>Strict SSRF Guard (HTTPS Public Hosts Only):</strong>
+              Because EdgeProbe fetches user-supplied URLs from a Worker, <code>validateTargetUrl()</code> blocks
+              <code>http://</code>, <code>localhost</code>, <code>127.*</code>, <code>10.*</code>, <code>172.16–31.*</code>,
+              <code>192.168.*</code>, <code>169.254.*</code>, <code>[::1]</code>, and <code>.local/.internal</code> hosts before any socket opens.
+            </li>
+            <li>
+              <strong>Cold-vs-Warm Separation:</strong>
+              A single curl hides TLS handshake and DNS variance. Running 2–5 sequential probes isolates Run 1 against the warm average and surfaces true median &amp; p95 latency.
+            </li>
+            <li>
+              <strong>Zero-Library Recursive Diff:</strong>
+              <code>diffJson()</code> traverses objects and arrays directly in TypeScript without bundling heavy diff packages — keeping the entire Worker + frontend compact and fast.
+            </li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>What Changed After First Tests</h2>
+          <ul class="notes-list">
+            <li>
+              <strong>Non-JSON Graceful Fallback:</strong>
+              Early testing hit HTML error pages and plain-text APIs. EdgeProbe now checks <code>content-type</code> and safely falls back to a raw 12 KB preview without crashing.
+            </li>
+            <li>
+              <strong>CORS &amp; Frame-Ancestors Nuance:</strong>
+              Public read APIs intentionally return <code>Access-Control-Allow-Origin: *</code> and modern apps use CSP <code>frame-ancestors</code> instead of legacy <code>X-Frame-Options</code>. The auditor credits both accurately.
+            </li>
+            <li>
+              <strong>Timeout Protection (8 s AbortController):</strong>
+              Stalled upstream endpoints previously risked hanging Worker invocations. Every run now uses an explicit <code>AbortController</code> timeout and reports clean per-run errors.
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="card disclosure-card">
+        <h2>AI Tool Disclosure (Silicon Valley Buildathon Rules)</h2>
+        <p>
+          Built during the Silicon Valley Buildathon window by Gabriel Valle. AI coding and design assistance
+          (<strong>Antigravity / Gemini</strong>) was used to scaffold TypeScript modules, write automated Node tests,
+          refine the dark workbench UI/SVG charts, and generate voiceover narration (<code>edge-tts</code>) for the demo video.
+          All probes, latency timings, security audits, and JSON diffs execute live on Cloudflare Workers against real public APIs.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <span>EdgeProbe · Silicon Valley Buildathon</span>
+    <span>Cloudflare Workers · Live HTTPS Probing · Zero Persistence</span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
